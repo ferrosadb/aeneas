@@ -1757,11 +1757,55 @@ let extract_definitions (fmt : Format.formatter) (config : gen_config)
         List.iter
           (fun pf -> export_functions_group fmt config ctx [ as_hole pf ])
           (funs fun_ids);
+        (* Each implementation on its own: the [FnMut]/[FnOnce] implementations of a function
+           item that takes a reference cannot be printed (a higher-ranked lifetime), and one of
+           them used to take the function holes down with it. *)
+        (* Parents first: the [FnMut] instance names the [FnOnce] instance of the same function
+           item in its [FnOnceInst] field, and Charon lists them in either order. *)
+        let parents (id : TraitImplId.id) : TraitImplId.id list =
+          match TraitImplId.Map.find_opt id ctx.crate.trait_impls with
+          | None -> []
+          | Some impl ->
+              List.filter_map
+                (fun (r : poly_trait_ref) ->
+                  match r.binder_value.kind with
+                  | TraitImpl { id = p; _ } when List.mem p impl_ids && p <> id
+                    -> Some p
+                  | _ -> None)
+                impl.implied_trait_refs
+        in
+        let rec order (fuel : int) (placed : TraitImplId.id list)
+            (rest : TraitImplId.id list) : TraitImplId.id list =
+          let ready, waiting =
+            List.partition
+              (fun id -> List.for_all (fun p -> List.mem p placed) (parents id))
+              rest
+          in
+          if waiting = [] || fuel = 0 || ready = [] then
+            (* A cycle (or nothing left): the rest in Charon's order. *)
+            placed @ ready @ waiting
+          else order (fuel - 1) (placed @ ready) waiting
+        in
+        let impl_ids = order (List.length impl_ids) [] impl_ids in
         if config.extract_trait_impls && config.extract_transparent then
           List.iter
             (fun id ->
-              export_trait_impl ~hole:(impl_is_holed id) fmt config ctx
-                ~is_rec:false id)
+              match
+                render_isolated fmt (fun gfmt ->
+                    export_trait_impl ~hole:(impl_is_holed id) gfmt config ctx
+                      ~is_rec:false id)
+              with
+              | Some text -> replay fmt text
+              | None ->
+                  let name =
+                    match TraitImplId.Map.find_opt id ctx.crate.trait_impls with
+                    | Some d -> name_to_string ctx.trans_ctx d.item_meta.name
+                    | None -> TraitImplId.to_string id
+                  in
+                  [%warn_opt_span] None
+                    ("Skipping the trait implementation '" ^ name
+                   ^ "' of a mixed group: it has no form, even as a hole, so a \
+                      use of it is an unknown identifier"))
             impl_ids
     | _ -> [%craise_opt_span] None "no hole form for this declaration group"
   in
