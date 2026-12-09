@@ -153,6 +153,8 @@ jobs:
             bash tests/regression/no-uncaught-crash.sh recursive-derive
           nix develop --command env AENEAS="$package/bin/aeneas" CHARON="$package/bin/charon" \
             LEAN_PKG="$PWD/backends/lean" bash tests/regression/elaborates.sh recursive-derive
+          nix develop --command env AENEAS="$package/bin/aeneas" CHARON="$package/bin/charon" \
+            LEAN_PKG="$PWD/backends/lean" bash tests/regression/elaborates.sh dyn-field-type
       - if: >-
           needs.diff_lean_files.outputs.check_lean == 'true' ||
           needs.diff_lean_files.outputs.check_extract_builtin == 'true'

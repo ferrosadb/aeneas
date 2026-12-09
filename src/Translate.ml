@@ -1193,8 +1193,9 @@ let export_trait_impl ?(hole = false) (fmt : Format.formatter)
     [None] if it raised [CFailure]. The formatter copies [fmt]'s margins and
     opens the same vertical box at indentation 0, so the text is what [fmt]
     would have printed. *)
-let render_isolated (fmt : Format.formatter) (print : Format.formatter -> unit)
-    : string option =
+let render_isolated ?(strict = false) (fmt : Format.formatter)
+    (print : Format.formatter -> unit) : string option =
+  let errors_before = List.length !Errors.error_list in
   let buf = Buffer.create 4096 in
   let gfmt = Format.formatter_of_buffer buf in
   (* Both limits at once: setting the margin and then the maximum indentation one at a time
@@ -1216,7 +1217,11 @@ let render_isolated (fmt : Format.formatter) (print : Format.formatter -> unit)
   in
   Format.pp_close_box gfmt ();
   Format.pp_print_flush gfmt ();
-  if ok then Some (Buffer.contents buf) else None
+  (* [strict]: printing that reported an error (a type or field it could not name) produced a
+     placeholder Lean cannot elaborate; the caller prints the group as holes instead. The error
+     itself is already reported. *)
+  let reported = List.length !Errors.error_list > errors_before in
+  if ok && not (strict && reported) then Some (Buffer.contents buf) else None
 
 (** Replay rendered text into [fmt]. [fmt] is in the file's vertical box at
     indentation 0, so a break there is a newline at column 0: the lines come out
@@ -1252,7 +1257,12 @@ let export_decl_group_isolated (fmt : Format.formatter)
        They keep printing straight to the file, as before. *)
     try export fmt g with CFailure _ -> ()
   else
-    match render_isolated fmt (fun gfmt -> export gfmt g) with
+    let strict =
+      match g with
+      | FunGroup _ -> true
+      | _ -> false
+    in
+    match render_isolated ~strict fmt (fun gfmt -> export gfmt g) with
     | Some text -> replay fmt text
     | None -> (
         match render_isolated fmt (fun gfmt -> hole gfmt g) with
@@ -1573,6 +1583,37 @@ let extract_definitions (fmt : Format.formatter) (config : gen_config)
       LlbcAstUtils.AnyDeclIdSet.mem id graph.locals
       || not (Deps.ItemInfoSet.is_empty (Deps.compute_local_uses graph [ id ]))
     in
+    TypeDeclId.Map.iter
+      (fun (id : TypeDeclId.id) (def : Types.type_decl) ->
+        if
+          def.item_meta.is_local
+          && (not (Pure.TypeDeclId.Map.mem id ctx.trans_types))
+          && is_used (IdType id)
+          && match_name_find_opt ctx.trans_ctx def.item_meta.name builtin_types
+             = None
+        then (
+          let name =
+            ExtractBase.ctx_get (Some def.item_meta.span) (TypeId (TAdtId id))
+              ctx
+          in
+          if def.generics.const_generics <> [] then
+            (* Not silent: its uses stay unknown identifiers, and this says why. *)
+            [%warn_opt_span] None
+              ("No hole emitted for the type " ^ name
+             ^ ": it has const generic parameters")
+          else
+            let binders =
+              List.mapi
+                (fun i _ -> Printf.sprintf " (T%d : Type)" i)
+                def.generics.types
+            in
+            Format.pp_open_hvbox fmt 0;
+            Format.pp_print_string fmt
+              ("def " ^ name ^ String.concat "" binders ^ " : Type := sorry");
+            Format.pp_close_box fmt ();
+            Format.pp_print_break fmt 0 0))
+      ctx.crate.type_decls;
+
     TraitDeclId.Map.iter
       (fun (id : TraitDeclId.id) (def : LlbcAst.trait_decl) ->
         if
@@ -2262,6 +2303,32 @@ let extract_translated_crate (filename : string) (dest_dir : string)
                 (IdTraitDecl def.def_id));
           ctx)
       ctx trans_trait_decls
+  in
+
+  (* The same for a type declaration that failed to translate (a struct with a [dyn] field, for
+     one): its uses would otherwise print "Could not find: type name", which is no declaration.
+     The name is registered here and the type is emitted as a hole at the boundary. *)
+  let ctx =
+    let builtin_types = ExtractBuiltin.builtin_types_map () in
+    TypeDeclId.Map.fold
+      (fun (id : TypeDeclId.id) (def : Types.type_decl) (ctx : gen_ctx) ->
+        (* Local types only: an external one that is not translated is either modelled (builtin)
+           or emitted opaque already, and some (tuples) have no name to compute. *)
+        if
+          (not def.item_meta.is_local)
+          || Pure.TypeDeclId.Map.mem id ctx.trans_types
+          || match_name_find_opt ctx.trans_ctx def.item_meta.name builtin_types
+             <> None
+        then ctx
+        else
+          try
+            let name =
+              ExtractBase.ctx_compute_type_name def.item_meta ctx
+                def.item_meta.name
+            in
+            ExtractBase.ctx_add def.item_meta.span (TypeId (TAdtId id)) name ctx
+          with CFailure _ -> ctx)
+      trans_ctx.crate.type_decls ctx
   in
 
   (* A trait declaration the crate carries but does not translate is still reachable: it is the type of
