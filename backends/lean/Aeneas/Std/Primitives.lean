@@ -5,6 +5,8 @@ public import Aeneas.Extract
 public import AeneasMeta.BvEnumToBitVec
 public import Aeneas.Data.Coinductive.ITree
 public import Aeneas.Data.Coinductive.Effect
+-- [monotone_loop] proves admissibility, whose definition Init does not expose (as in WP.lean).
+import all Init.Internal.Order.Basic
 public section
 
 namespace Aeneas
@@ -457,6 +459,66 @@ def loop {α : Type u} {β : Type v} (body : α → Result (ControlFlow α β)) 
 partial_fixpoint
 
 end
+
+/-!
+## `loop` inside a recursive group
+
+A loop whose body calls back into the function that contains it (an encoder that loops over a
+list's elements and encodes each) is a call to `loop` with the recursive call inside the body it
+is given. `partial_fixpoint` needs to know that `loop` is monotone in that body, or it rejects the
+whole mutual block: 11 such blocks in ferrosa-graph alone, each also failing the `rust_loop` simp
+attribute of every loop in it. -/
+
+section
+open Lean.Order
+
+/-- `bind` is monotone in both arguments at once. -/
+theorem bind_rel {R : Type a} {S : Type b} {a₁ a₂ : Result R} {k₁ k₂ : R → Result S}
+    (ha : a₁ ⊑ a₂) (hk : ∀ r, k₁ r ⊑ k₂ r) : bind a₁ k₁ ⊑ bind a₂ k₂ :=
+  bind_mono (α := Result R ×' (R → Result S)) (fun p => p.1) (fun p => p.2)
+    (PProd.monotone_fst monotone_id) (PProd.monotone_snd monotone_id)
+    ⟨a₁, k₁⟩ ⟨a₂, k₂⟩ ⟨ha, fun r => hk r⟩
+
+/-- `loop body x` is monotone in `body`, by fixpoint induction on the smaller loop. -/
+@[partial_fixpoint_monotone]
+theorem monotone_loop {α : Type u} {β : Type v} {γ : Sort w} [PartialOrder γ]
+    (f : γ → α → Result (ControlFlow α β)) (x : α) (hmono : monotone f) :
+    monotone (fun g => loop (f g) x) := by
+  intro g₁ g₂ hg
+  suffices h : ∀ y, loop (f g₁) y ⊑ loop (f g₂) y from h x
+  refine loop.fixpoint_induct (f g₁) (fun L => ∀ y, L y ⊑ loop (f g₂) y) ?_ ?_
+  · exact Lean.Order.admissible_pi _ (fun y =>
+      Lean.Order.admissible_apply (fun y v => v ⊑ loop (f g₂) y) y
+        (fun c hc h => Lean.Order.csup_le hc h))
+  · intro L ih y
+    rw [loop.eq_def]
+    apply bind_rel (monotone_apply y _ hmono _ _ hg)
+    intro r
+    cases r with
+    | cont z => exact ih z
+    | done z => exact PartialOrder.rel_refl
+
+end
+
+namespace Tests.LoopInRecursiveGroup
+
+/- The shape aeneas extracts: the loop is a function of its own, calling `loop`, and its body
+calls back into the encoder. Without `monotone_loop` this block is rejected. -/
+mutual
+private def enc (n : Nat) : Result Nat :=
+  if n = 0 then .ok 0 else enc_loop (n - 1)
+partial_fixpoint
+
+private def enc_loop (n : Nat) : Result Nat :=
+  loop (fun (i : Nat) => do
+    if i = 0 then .ok (ControlFlow.done 1)
+    else
+      let _ ← enc (i - 1)
+      .ok (ControlFlow.cont (i - 1))) n
+partial_fixpoint
+end
+
+end Tests.LoopInRecursiveGroup
 
 /-!
 # Misc

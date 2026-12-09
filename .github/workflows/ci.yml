@@ -133,6 +133,26 @@ jobs:
           package=$(nix build --no-link --print-out-paths .#aeneas)
           nix develop --command env AENEAS="$package/bin/aeneas" CHARON="$package/bin/charon" \
             LEAN_PKG="$PWD/backends/lean" bash tests/regression/opaque-reachability.sh
+      - if: needs.diff_lean_files.outputs.check_lean == 'true'
+        name: Check a declaration group that fails to extract leaves holes, not debris
+        run: |
+          package=$(nix build --no-link --print-out-paths .#aeneas)
+          nix develop --command env AENEAS="$package/bin/aeneas" CHARON="$package/bin/charon" \
+            LEAN_PKG="$PWD/backends/lean" bash tests/regression/elaborates.sh failed-group-isolated
+          nix develop --command env AENEAS="$package/bin/aeneas" CHARON="$package/bin/charon" \
+            LEAN_PKG="$PWD/backends/lean" bash tests/regression/elaborates.sh mixed-group-hole
+          nix develop --command env AENEAS="$package/bin/aeneas" CHARON="$package/bin/charon" \
+            LEAN_PKG="$PWD/backends/lean" bash tests/regression/elaborates.sh recursive-trait-hole
+          nix develop --command env AENEAS="$package/bin/aeneas" CHARON="$package/bin/charon" \
+            LEAN_PKG="$PWD/backends/lean" bash tests/regression/elaborates.sh hashmap-iter
+          nix develop --command env AENEAS="$package/bin/aeneas" CHARON="$package/bin/charon" \
+            LEAN_PKG="$PWD/backends/lean" bash tests/regression/elaborates.sh opaque-const
+          nix develop --command env AENEAS="$package/bin/aeneas" CHARON="$package/bin/charon" \
+            LEAN_PKG="$PWD/backends/lean" bash tests/regression/elaborates.sh trait-method-dropped
+          nix develop --command env AENEAS="$package/bin/aeneas" CHARON="$package/bin/charon" \
+            bash tests/regression/no-uncaught-crash.sh recursive-derive
+          nix develop --command env AENEAS="$package/bin/aeneas" CHARON="$package/bin/charon" \
+            LEAN_PKG="$PWD/backends/lean" bash tests/regression/elaborates.sh recursive-derive
       - if: >-
           needs.diff_lean_files.outputs.check_lean == 'true' ||
           needs.diff_lean_files.outputs.check_extract_builtin == 'true'

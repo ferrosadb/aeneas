@@ -52,10 +52,22 @@ let lean_builtin_types =
     mk_type "core::fmt::rt::Argument" "core.fmt.rt.Argument";
     (* file: "Aeneas/Std/Std/Fs.lean", line: 75 *)
     mk_type "core::io::error::Error" "core.io.error.Error";
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 144 *)
+    mk_type "core::iter::adapters::chain::Chain"
+      "core.iter.adapters.chain.Chain"
+      ~kind:(KStruct [ ("a", Some "a"); ("b", Some "b") ]);
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 32 *)
+    mk_type "core::iter::adapters::copied::Copied"
+      "core.iter.adapters.copied.Copied"
+      ~kind:(KStruct [ ("it", Some "it") ]);
     (* file: "Aeneas/Std/Core/Iter.lean", line: 45 *)
     mk_type "core::iter::adapters::enumerate::Enumerate"
       "core.iter.adapters.enumerate.Enumerate"
       ~kind:(KStruct [ ("iter", Some "iter"); ("count", Some "count") ]);
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 27 *)
+    mk_type "core::iter::adapters::filter::Filter"
+      "core.iter.adapters.filter.Filter"
+      ~kind:(KStruct [ ("iter", Some "iter"); ("predicate", Some "predicate") ]);
     (* file: "Aeneas/Std/Core/Iter.lean", line: 896 *)
     mk_type "core::iter::adapters::map::Map" "core.iter.adapters.map.Map"
       ~kind:(KStruct [ ("iter", Some "iter"); ("f", Some "f") ]);
@@ -230,11 +242,24 @@ let lean_builtin_types =
     mk_type "futures_util::stream::stream::map::Map"
       "futures_util.stream.stream.map.Map"
       ~kind:(KStruct [ ("stream", Some "stream"); ("f", Some "f") ]);
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 127 *)
+    mk_type "std::collections::hash::map::Drain"
+      "std.collections.hash.map.Drain"
+      ~keep_params:(Some [ true; true; false ]);
     (* file: "Aeneas/Std/Std/Collections/HashMap.lean", line: 45 *)
     mk_type "std::collections::hash::map::HashMap"
       "std.collections.hash.map.HashMap"
       ~keep_params:(Some [ true; true; true; false ])
       ~kind:(KStruct [ ("entries", Some "entries") ]);
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 97 *)
+    mk_type "std::collections::hash::map::IntoIter"
+      "std.collections.hash.map.IntoIter"
+      ~keep_params:(Some [ true; true; false ]);
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 63 *)
+    mk_type "std::collections::hash::map::Iter" "std.collections.hash.map.Iter";
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 37 *)
+    mk_type "std::collections::hash::map::Values"
+      "std.collections.hash.map.Values";
     (* file: "Aeneas/Std/Std/Fs.lean", line: 82 *)
     mk_type "std::ffi::os_str::OsStr" "std.ffi.os_str.OsStr";
     (* file: "Aeneas/Std/Std/Fs.lean", line: 105 *)
@@ -867,11 +892,31 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Discriminant.lean", line: 28 *)
     mk_fun "core::intrinsics::discriminant_value"
       "core.intrinsics.discriminant_value";
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 171 *)
+    mk_fun
+      "core::iter::adapters::chain::{core::iter::traits::iterator::Iterator<core::iter::adapters::chain::Chain<@A, \
+       @B>, @Clause0_Item>}::next"
+      "core.iter.adapters.chain.Chain.Insts.CoreIterTraitsIteratorIterator.next";
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 95 *)
+    mk_fun
+      "core::iter::adapters::copied::{core::iter::traits::iterator::Iterator<core::iter::adapters::copied::Copied<@I>, \
+       @T>}::next"
+      "core.iter.adapters.copied.Copied.Insts.CoreIterTraitsIteratorIterator.next";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 534 *)
     mk_fun
       "core::iter::adapters::enumerate::{core::iter::traits::iterator::Iterator<core::iter::adapters::enumerate::Enumerate<@I>, \
        (usize, @Clause0_Item)>}::next"
       "core.iter.adapters.enumerate.IteratorEnumerate.next";
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 76 *)
+    mk_fun
+      "core::iter::adapters::filter::{core::iter::traits::iterator::Iterator<core::iter::adapters::filter::Filter<@I, \
+       @P>, @Clause0_Item>}::next"
+      "core.iter.adapters.filter.Filter.Insts.CoreIterTraitsIteratorIterator.next";
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 61 *)
+    mk_fun
+      "core::iter::adapters::map::{core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, \
+       @F>, @B>}::next"
+      "core.iter.adapters.map.Map.Insts.CoreIterTraitsIteratorIterator.next";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 830 *)
     mk_fun
       "core::iter::adapters::rev::{core::iter::traits::iterator::Iterator<core::iter::adapters::rev::Rev<@I>, \
@@ -1127,12 +1172,24 @@ let lean_builtin_funs =
       "core::iter::traits::collect::{core::iter::traits::collect::IntoIterator<@I, \
        @Item, @I>}::into_iter"
       "core.iter.traits.collect.IntoIterator.Blanket.into_iter";
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 149 *)
+    mk_fun "core::iter::traits::iterator::Iterator::chain"
+      "core.iter.traits.iterator.Iterator.chain.default";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 203 *)
     mk_fun "core::iter::traits::iterator::Iterator::collect"
       "core.iter.traits.iterator.Iterator.collect.default";
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 52 *)
+    mk_fun "core::iter::traits::iterator::Iterator::copied"
+      "core.iter.traits.iterator.Iterator.copied.default";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 108 *)
     mk_fun "core::iter::traits::iterator::Iterator::enumerate"
       "core.iter.traits.iterator.Iterator.enumerate.trait_default";
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 44 *)
+    mk_fun "core::iter::traits::iterator::Iterator::filter"
+      "core.iter.traits.iterator.Iterator.filter.default";
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 36 *)
+    mk_fun "core::iter::traits::iterator::Iterator::map"
+      "core.iter.traits.iterator.Iterator.map.default";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 724 *)
     mk_fun "core::iter::traits::iterator::Iterator::rev"
       "core.iter.traits.iterator.Iterator.rev.trait_default";
@@ -1678,6 +1735,42 @@ let lean_builtin_funs =
       "std.collections.hash.map.HashMap.clone"
       ~keep_params:(Some [ true; true; true; false ])
       ~keep_trait_clauses:(Some [ true; true; false; false ]);
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 73 *)
+    mk_fun
+      "std::collections::hash::map::{core::iter::traits::collect::IntoIterator<&'a \
+       std::collections::hash::map::HashMap<@K, @V, @S, @A>, (&'a @K, &'a @V), \
+       std::collections::hash::map::Iter<'a, @K, @V>>}::into_iter"
+      "SharedAHashMap.Insts.CoreIterTraitsCollectIntoIteratorPairSharedAKSharedAVIter.into_iter"
+      ~keep_params:(Some [ true; true; true; false ]);
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 102 *)
+    mk_fun
+      "std::collections::hash::map::{core::iter::traits::collect::IntoIterator<std::collections::hash::map::HashMap<@K, \
+       @V, @S, @A>, (@K, @V), std::collections::hash::map::IntoIter<@K, @V, \
+       @A>>}::into_iter"
+      "std.collections.hash.map.HashMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter"
+      ~keep_params:(Some [ true; true; true; false ]);
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 141 *)
+    mk_fun
+      "std::collections::hash::map::{core::iter::traits::iterator::Iterator<std::collections::hash::map::Drain<'a, \
+       @K, @V, @A>, (@K, @V)>}::next"
+      "std.collections.hash.map.Drain.Insts.CoreIterTraitsIteratorIteratorPair.next"
+      ~keep_params:(Some [ true; true; false ]);
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 109 *)
+    mk_fun
+      "std::collections::hash::map::{core::iter::traits::iterator::Iterator<std::collections::hash::map::IntoIter<@K, \
+       @V, @A>, (@K, @V)>}::next"
+      "std.collections.hash.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next"
+      ~keep_params:(Some [ true; true; false ]);
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 80 *)
+    mk_fun
+      "std::collections::hash::map::{core::iter::traits::iterator::Iterator<std::collections::hash::map::Iter<'a, \
+       @K, @V>, (&'a @K, &'a @V)>}::next"
+      "std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next";
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 47 *)
+    mk_fun
+      "std::collections::hash::map::{core::iter::traits::iterator::Iterator<std::collections::hash::map::Values<'a, \
+       @K, @V>, &'a @V>}::next"
+      "std.collections.hash.map.Values.Insts.CoreIterTraitsIteratorIteratorSharedAV.next";
     (* file: "Aeneas/Std/Std/Collections/HashMap.lean", line: 93 *)
     mk_fun
       "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \
@@ -1685,6 +1778,12 @@ let lean_builtin_funs =
       "std.collections.hash.map.HashMap.contains_key"
       ~keep_params:(Some [ true; true; true; false; true; false ])
       ~keep_trait_clauses:(Some [ false; false; false; true; false; true ]);
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 134 *)
+    mk_fun
+      "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \
+       @V, @S, @A>}::drain"
+      "std.collections.hash.map.HashMap.drain"
+      ~keep_params:(Some [ true; true; true; false ]);
     (* file: "Aeneas/Std/Std/Collections/HashMap.lean", line: 82 *)
     mk_fun
       "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \
@@ -1706,6 +1805,12 @@ let lean_builtin_funs =
       "std.collections.hash.map.HashMap.is_empty"
       ~keep_params:(Some [ true; true; true; false ])
       ~can_fail:false;
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 67 *)
+    mk_fun
+      "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \
+       @V, @S, @A>}::iter"
+      "std.collections.hash.map.HashMap.iter"
+      ~keep_params:(Some [ true; true; true; false ]);
     (* file: "Aeneas/Std/Std/Collections/HashMap.lean", line: 68 *)
     mk_fun
       "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \
@@ -1720,6 +1825,12 @@ let lean_builtin_funs =
       "std.collections.hash.map.HashMap.remove"
       ~keep_params:(Some [ true; true; true; false; true; false ])
       ~keep_trait_clauses:(Some [ false; false; false; true; false; true ]);
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 41 *)
+    mk_fun
+      "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \
+       @V, @S, @A>}::values"
+      "std.collections.hash.map.HashMap.values"
+      ~keep_params:(Some [ true; true; true; false ]);
     (* file: "Aeneas/Std/Std/Collections/HashMap.lean", line: 61 *)
     mk_fun
       "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \
@@ -2375,11 +2486,31 @@ let lean_builtin_trait_impls =
        @A>, @T>"
       "core.iter.traits.iterator.IteratorVecIntoIter"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 188 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::iter::adapters::chain::Chain<@A, \
+       @B>, @Clause0_Item>"
+      "core.iter.adapters.chain.Chain.Insts.CoreIterTraitsIteratorIterator";
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 128 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::iter::adapters::copied::Copied<@I>, \
+       @T>"
+      "core.iter.adapters.copied.Copied.Insts.CoreIterTraitsIteratorIterator";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 548 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::iter::adapters::enumerate::Enumerate<@I>, \
        (usize, @Clause0_Item)>"
       "core.iter.traits.iterator.IteratorEnumerate";
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 117 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::iter::adapters::filter::Filter<@I, \
+       @P>, @Clause0_Item>"
+      "core.iter.adapters.filter.Filter.Insts.CoreIterTraitsIteratorIterator";
+    (* file: "Aeneas/Std/Core/IterAdapters.lean", line: 106 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, \
+       @F>, @B>"
+      "core.iter.adapters.map.Map.Insts.CoreIterTraitsIteratorIterator";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 151 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::iter::adapters::step_by::StepBy<@I>, \
@@ -2413,6 +2544,28 @@ let lean_builtin_trait_impls =
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::str::iter::Chars<'a>, char>"
       "core.iter.traits.iterator.IteratorChars";
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 149 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<std::collections::hash::map::Drain<'a, \
+       @K, @V, @A>, (@K, @V)>"
+      "std.collections.hash.map.Drain.Insts.CoreIterTraitsIteratorIteratorPair"
+      ~keep_params:(Some [ true; true; false ]);
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 117 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<std::collections::hash::map::IntoIter<@K, \
+       @V, @A>, (@K, @V)>"
+      "std.collections.hash.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair"
+      ~keep_params:(Some [ true; true; false ]);
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 87 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<std::collections::hash::map::Iter<'a, \
+       @K, @V>, (&'a @K, &'a @V)>"
+      "std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV";
+    (* file: "Aeneas/Std/Std/Collections/HashMapIter.lean", line: 54 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<std::collections::hash::map::Values<'a, \
+       @K, @V>, &'a @V>"
+      "std.collections.hash.map.Values.Insts.CoreIterTraitsIteratorIteratorSharedAV";
     (* file: "Aeneas/Std/Array/Array.lean", line: 477 *)
     mk_trait_impl "core::marker::Copy<[@T; @N]>" "Array.Insts.CoreMarkerCopy";
     (* file: "Aeneas/Std/Core/Core.lean", line: 46 *)

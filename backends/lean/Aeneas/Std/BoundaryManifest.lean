@@ -326,7 +326,21 @@ meta def boundaryModels : List (String × List String) := [
   ("std.path.Path.file_name", ["std.ffi.os_str.OsStr", "std.path.Path"]),
   ("std.path.Path.join", ["std.path.Path", "std.path.PathBuf"]),
   ("std.path.Path.exists", ["std.path.Path"]),
-  ("Str.Insts.CoreConvertAsRefPath.as_ref", ["std.path.Path"])
+  ("Str.Insts.CoreConvertAsRefPath.as_ref", ["std.path.Path"]),
+  ("std.collections.hash.map.HashMapIterState", []),
+  ("std.collections.hash.map.Values", []),
+  ("std.collections.hash.map.HashMap.values", ["std.collections.hash.map.Values"]),
+  ("std.collections.hash.map.Values.Insts.CoreIterTraitsIteratorIteratorSharedAV.next", ["std.collections.hash.map.Values"]),
+  ("std.collections.hash.map.Iter", []),
+  ("std.collections.hash.map.HashMap.iter", ["std.collections.hash.map.Iter"]),
+  ("SharedAHashMap.Insts.CoreIterTraitsCollectIntoIteratorPairSharedAKSharedAVIter.into_iter", ["std.collections.hash.map.Iter"]),
+  ("std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next", ["std.collections.hash.map.Iter"]),
+  ("std.collections.hash.map.IntoIter", []),
+  ("std.collections.hash.map.HashMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter", ["std.collections.hash.map.IntoIter"]),
+  ("std.collections.hash.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next", ["std.collections.hash.map.IntoIter"]),
+  ("std.collections.hash.map.Drain", []),
+  ("std.collections.hash.map.HashMap.drain", ["std.collections.hash.map.Drain"]),
+  ("std.collections.hash.map.Drain.Insts.CoreIterTraitsIteratorIteratorPair.next", ["std.collections.hash.map.Drain"])
 ]
 
 /-- Library definitions whose bodies reach a boundary model, as extracted code writes them, each
@@ -415,7 +429,11 @@ meta def boundaryUsers : List (String × List String) := [
   ("std.sync.poison.PoisonError.Insts.CoreFmtDebug",
     ["std.sync.poison.PoisonError",
      "std.sync.poison.PoisonError.Insts.CoreFmtDebug.fmt"]),
-  ("std.sync.poison.PoisonError.Insts.CoreFmtDebug.fmt", ["std.sync.poison.PoisonError"])
+  ("std.sync.poison.PoisonError.Insts.CoreFmtDebug.fmt", ["std.sync.poison.PoisonError"]),
+  ("std.collections.hash.map.Values.Insts.CoreIterTraitsIteratorIteratorSharedAV", ["std.collections.hash.map.Values.Insts.CoreIterTraitsIteratorIteratorSharedAV.next", "std.collections.hash.map.Values"]),
+  ("std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV", ["std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next", "std.collections.hash.map.Iter"]),
+  ("std.collections.hash.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair", ["std.collections.hash.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next", "std.collections.hash.map.IntoIter"]),
+  ("std.collections.hash.map.Drain.Insts.CoreIterTraitsIteratorIteratorPair", ["std.collections.hash.map.Drain.Insts.CoreIterTraitsIteratorIteratorPair.next", "std.collections.hash.map.Drain"])
 ]
 
 run_cmd do

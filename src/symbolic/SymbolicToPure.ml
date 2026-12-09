@@ -251,10 +251,24 @@ let translate_trait_decl (ctx : Contexts.decls_ctx) (trait_decl : A.trait_decl)
   let methods_to_extract =
     TraitDeclId.Map.find def_id ctx.trait_methods_to_extract
   in
+  (* A method whose signature cannot be translated is dropped, the way the signature pass in
+     [Translate] drops it. Letting the failure escape here lost the whole declaration: one
+     method of [Iterator] ([cloned], whose signature constrains [Self::Item]) took
+     [Iterator] with it, and then every [Iterator] impl was skipped as having no
+     declaration. *)
   let methods =
-    List.map
+    List.filter_map
       (fun ((method_id, m) : TraitMethodId.id * A.trait_method T.binder) ->
-        translate_trait_method ctx opt_span translate_ty trait_decl method_id m)
+        try
+          Some
+            (translate_trait_method ctx opt_span translate_ty trait_decl
+               method_id m)
+        with CFailure _ ->
+          [%warn] span
+            ("Dropping method '" ^ m.binder_value.name
+           ^ "' from the trait declaration '" ^ name
+           ^ "': its signature could not be translated (reported above)");
+          None)
       (TraitMethodId.Map.to_list methods_to_extract)
   in
   {
