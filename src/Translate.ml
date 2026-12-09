@@ -1628,6 +1628,16 @@ let extract_definitions (fmt : Format.formatter) (config : gen_config)
                 (fun i _ -> Printf.sprintf " (T%d : Type)" i)
                 def.generics.types
             in
+            (* The doc comment names the Rust item and its span, as for any declaration: the
+                   gap inventory matches a hole to the old pin's translation error by that span. *)
+            ExtractTypes.extract_comment_with_span ctx fmt
+              [
+                "["
+                ^ name_to_string ctx.trans_ctx def.item_meta.name
+                ^ "]: not translated, a hole";
+              ]
+              None def.item_meta.span;
+            Format.pp_print_break fmt 0 0;
             Format.pp_open_hvbox fmt 0;
             Format.pp_print_string fmt
               ("def " ^ name ^ String.concat "" binders ^ " : Type := sorry");
