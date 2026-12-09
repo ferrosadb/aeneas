@@ -83,23 +83,34 @@ module FileLineMap = Collections.MakeMap (FileLineOrderedType)
 let error_list : (string * int * Meta.span option * string) list ref = ref []
 let unique_errors = ref FileLineMap.empty
 
+(** Set while a group whose printing failed is printed again as holes. A failure
+    there follows from the group's own error, which is already reported and
+    counted: it is logged as a warning and not counted a second time. *)
+let printing_holes = ref false
+
 (** Save an error and print it at the same time.
 
     We prefer printing errors gradually rather than reporting everyting at the
     very end. *)
 let push_error (file : string) (line : int) (span : Meta.span option)
     (msg : string) =
-  Mutex.protect error_mutex (fun _ ->
-      error_list := (file, line, span, msg) :: !error_list;
-      unique_errors :=
-        FileLineMap.update (file, line)
-          (function
-            | None -> Some 1
-            | Some n -> Some (n + 1))
-          !unique_errors);
-  if !Config.print_error_emitters then
-    log#serror (format_error_message_with_file_line file line span msg)
-  else log#serror (format_error_message span msg)
+  if !printing_holes then
+    log#swarning
+      (format_error_message span
+         ("While printing holes after an error reported above: " ^ msg)
+      ^ "\n")
+  else (
+    Mutex.protect error_mutex (fun _ ->
+        error_list := (file, line, span, msg) :: !error_list;
+        unique_errors :=
+          FileLineMap.update (file, line)
+            (function
+              | None -> Some 1
+              | Some n -> Some (n + 1))
+            !unique_errors);
+    if !Config.print_error_emitters then
+      log#serror (format_error_message_with_file_line file line span msg)
+    else log#serror (format_error_message span msg))
 
 (** Register an error, and throw an exception if [throw] is true *)
 let save_error_opt_span (file : string) (line : int) (span : Meta.span option)

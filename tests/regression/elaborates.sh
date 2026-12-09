@@ -74,4 +74,15 @@ if grep -q "^axiom " "$lean"; then
   grep -n "^axiom " "$lean" | head -3
   exit 1
 fi
+# A case may also name lines the generated file must contain, one fixed string per line, in
+# `expected-lines`: what a downstream tool reads from the file, beyond elaborating.
+if [ -f "$crate/expected-lines" ]; then
+  while IFS= read -r want; do
+    [ -n "$want" ] || continue
+    if ! grep -qF -- "$want" "$lean"; then
+      echo "FAIL: generated Lean lacks an expected line ($crate): $want"
+      exit 1
+    fi
+  done < "$crate/expected-lines"
+fi
 echo "PASS: generated Lean elaborates ($crate)"

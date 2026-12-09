@@ -322,6 +322,14 @@ let translate_crate_to_pure (crate : crate) (marked_ids : marked_ids) :
 
   (* Translate all the type definitions *)
   let type_decls = SymbolicToPure.translate_type_decls trans_ctx in
+  PureUtils.filtered_type_args :=
+    List.fold_left
+      (fun acc (d : Pure.type_decl) ->
+        match d.builtin_info with
+        | Some { keep_params = Some keep; _ } ->
+            Pure.TypeDeclId.Map.add d.def_id keep acc
+        | _ -> acc)
+      Pure.TypeDeclId.Map.empty type_decls;
 
   (* Compute the type definition map *)
   let type_decls_map =
@@ -1193,8 +1201,9 @@ let export_trait_impl ?(hole = false) (fmt : Format.formatter)
     [None] if it raised [CFailure]. The formatter copies [fmt]'s margins and
     opens the same vertical box at indentation 0, so the text is what [fmt]
     would have printed. *)
-let render_isolated (fmt : Format.formatter) (print : Format.formatter -> unit)
-    : string option =
+let render_isolated ?(strict = false) (fmt : Format.formatter)
+    (print : Format.formatter -> unit) : string option =
+  let errors_before = List.length !Errors.error_list in
   let buf = Buffer.create 4096 in
   let gfmt = Format.formatter_of_buffer buf in
   (* Both limits at once: setting the margin and then the maximum indentation one at a time
@@ -1216,7 +1225,11 @@ let render_isolated (fmt : Format.formatter) (print : Format.formatter -> unit)
   in
   Format.pp_close_box gfmt ();
   Format.pp_print_flush gfmt ();
-  if ok then Some (Buffer.contents buf) else None
+  (* [strict]: printing that reported an error (a type or field it could not name) produced a
+     placeholder Lean cannot elaborate; the caller prints the group as holes instead. The error
+     itself is already reported. *)
+  let reported = List.length !Errors.error_list > errors_before in
+  if ok && not (strict && reported) then Some (Buffer.contents buf) else None
 
 (** Replay rendered text into [fmt]. [fmt] is in the file's vertical box at
     indentation 0, so a break there is a newline at column 0: the lines come out
@@ -1252,12 +1265,27 @@ let export_decl_group_isolated (fmt : Format.formatter)
        They keep printing straight to the file, as before. *)
     try export fmt g with CFailure _ -> ()
   else
-    match render_isolated fmt (fun gfmt -> export gfmt g) with
+    let strict =
+      match g with
+      | FunGroup _ -> true
+      | _ -> false
+    in
+    match render_isolated ~strict fmt (fun gfmt -> export gfmt g) with
     | Some text -> replay fmt text
     | None -> (
-        match render_isolated fmt (fun gfmt -> hole gfmt g) with
+        Errors.printing_holes := true;
+        let holed =
+          Fun.protect
+            ~finally:(fun () -> Errors.printing_holes := false)
+            (fun () -> render_isolated fmt (fun gfmt -> hole gfmt g))
+        in
+        match holed with
         | Some text -> replay fmt text
         | None ->
+            [%warn_opt_span] None
+              ("No hole form for " ^ describe g
+             ^ ": it is left out, and the error that made it fail is reported \
+                above");
             Format.pp_print_break fmt 0 0;
             Format.pp_print_string fmt
               ("/- aeneas: could not extract " ^ describe g
@@ -1573,6 +1601,50 @@ let extract_definitions (fmt : Format.formatter) (config : gen_config)
       LlbcAstUtils.AnyDeclIdSet.mem id graph.locals
       || not (Deps.ItemInfoSet.is_empty (Deps.compute_local_uses graph [ id ]))
     in
+    TypeDeclId.Map.iter
+      (fun (id : TypeDeclId.id) (def : Types.type_decl) ->
+        if
+          (* The hole is Lean syntax; the other backends keep the placeholder. *)
+          Config.backend () = Lean
+          && (not (Pure.TypeDeclId.Map.mem id ctx.trans_types))
+          && ExtractBase.IdMap.mem (TypeId (TAdtId id))
+               ctx.names_maps.names_map.id_to_name
+          && is_used (IdType id)
+          && match_name_find_opt ctx.trans_ctx def.item_meta.name builtin_types
+             = None
+        then (
+          let name =
+            ExtractBase.ctx_get (Some def.item_meta.span) (TypeId (TAdtId id))
+              ctx
+          in
+          if def.generics.const_generics <> [] then
+            (* Not silent: its uses stay unknown identifiers, and this says why. *)
+            [%warn_opt_span] None
+              ("No hole emitted for the type " ^ name
+             ^ ": it has const generic parameters")
+          else
+            let binders =
+              List.mapi
+                (fun i _ -> Printf.sprintf " (T%d : Type)" i)
+                def.generics.types
+            in
+            (* The doc comment names the Rust item and its span, as for any declaration: the
+                   gap inventory matches a hole to the old pin's translation error by that span. *)
+            ExtractTypes.extract_comment_with_span ctx fmt
+              [
+                "["
+                ^ name_to_string ctx.trans_ctx def.item_meta.name
+                ^ "]: not translated, a hole";
+              ]
+              None def.item_meta.span;
+            Format.pp_print_break fmt 0 0;
+            Format.pp_open_hvbox fmt 0;
+            Format.pp_print_string fmt
+              ("def " ^ name ^ String.concat "" binders ^ " : Type := sorry");
+            Format.pp_close_box fmt ();
+            Format.pp_print_break fmt 0 0))
+      ctx.crate.type_decls;
+
     TraitDeclId.Map.iter
       (fun (id : TraitDeclId.id) (def : LlbcAst.trait_decl) ->
         if
@@ -1713,11 +1785,55 @@ let extract_definitions (fmt : Format.formatter) (config : gen_config)
         List.iter
           (fun pf -> export_functions_group fmt config ctx [ as_hole pf ])
           (funs fun_ids);
+        (* Each implementation on its own: the [FnMut]/[FnOnce] implementations of a function
+           item that takes a reference cannot be printed (a higher-ranked lifetime), and one of
+           them used to take the function holes down with it. *)
+        (* Parents first: the [FnMut] instance names the [FnOnce] instance of the same function
+           item in its [FnOnceInst] field, and Charon lists them in either order. *)
+        let parents (id : TraitImplId.id) : TraitImplId.id list =
+          match TraitImplId.Map.find_opt id ctx.crate.trait_impls with
+          | None -> []
+          | Some impl ->
+              List.filter_map
+                (fun (r : poly_trait_ref) ->
+                  match r.binder_value.kind with
+                  | TraitImpl { id = p; _ } when List.mem p impl_ids && p <> id
+                    -> Some p
+                  | _ -> None)
+                impl.implied_trait_refs
+        in
+        let rec order (fuel : int) (placed : TraitImplId.id list)
+            (rest : TraitImplId.id list) : TraitImplId.id list =
+          let ready, waiting =
+            List.partition
+              (fun id -> List.for_all (fun p -> List.mem p placed) (parents id))
+              rest
+          in
+          if waiting = [] || fuel = 0 || ready = [] then
+            (* A cycle (or nothing left): the rest in Charon's order. *)
+            placed @ ready @ waiting
+          else order (fuel - 1) (placed @ ready) waiting
+        in
+        let impl_ids = order (List.length impl_ids) [] impl_ids in
         if config.extract_trait_impls && config.extract_transparent then
           List.iter
             (fun id ->
-              export_trait_impl ~hole:(impl_is_holed id) fmt config ctx
-                ~is_rec:false id)
+              match
+                render_isolated fmt (fun gfmt ->
+                    export_trait_impl ~hole:(impl_is_holed id) gfmt config ctx
+                      ~is_rec:false id)
+              with
+              | Some text -> replay fmt text
+              | None ->
+                  let name =
+                    match TraitImplId.Map.find_opt id ctx.crate.trait_impls with
+                    | Some d -> name_to_string ctx.trans_ctx d.item_meta.name
+                    | None -> TraitImplId.to_string id
+                  in
+                  [%warn_opt_span] None
+                    ("Skipping the trait implementation '" ^ name
+                   ^ "' of a mixed group: it has no form, even as a hole, so a \
+                      use of it is an unknown identifier"))
             impl_ids
     | _ -> [%craise_opt_span] None "no hole form for this declaration group"
   in
@@ -2262,6 +2378,41 @@ let extract_translated_crate (filename : string) (dest_dir : string)
                 (IdTraitDecl def.def_id));
           ctx)
       ctx trans_trait_decls
+  in
+
+  (* The same for a type declaration that failed to translate (a struct with a [dyn] field, for
+     one): its uses would otherwise print "Could not find: type name", which is no declaration.
+     The name is registered here and the type is emitted as a hole at the boundary. *)
+  let ctx =
+    let builtin_types = ExtractBuiltin.builtin_types_map () in
+    TypeDeclId.Map.fold
+      (fun (id : TypeDeclId.id) (def : Types.type_decl) (ctx : gen_ctx) ->
+        (* Only a type that was meant to be translated and failed ([to_extract], not in
+           [trans_types]). External ones too: [arrow_schema::error::ArrowError] holds a [dyn]
+           field, and a local enum with an [Arrow (ArrowError)] variant then failed as a whole.
+           A builtin such as [Box] is never in [to_extract]: its uses are not ADT references. *)
+        if
+          (not (TypeDeclId.Map.mem id trans_ctx.type_ctx.to_extract))
+          || Pure.TypeDeclId.Map.mem id ctx.trans_types
+          || match_name_find_opt ctx.trans_ctx def.item_meta.name builtin_types
+             <> None
+        then ctx
+        else
+          try
+            let name =
+              ExtractBase.ctx_compute_type_name def.item_meta ctx
+                def.item_meta.name
+            in
+            ExtractBase.ctx_add def.item_meta.span (TypeId (TAdtId id)) name ctx
+          with
+          | CFailure _ -> ctx
+          | Failure msg ->
+              (* Charon's name matcher has no pattern for some names (a tuple in an impl path).
+                 Not silent: the type then has no hole, and its uses say "Could not find". *)
+              [%warn_opt_span] (Some def.item_meta.span)
+                ("No hole name for the untranslated type: " ^ msg);
+              ctx)
+      trans_ctx.crate.type_decls ctx
   in
 
   (* A trait declaration the crate carries but does not translate is still reachable: it is the type of
