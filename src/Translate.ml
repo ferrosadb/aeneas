@@ -1265,9 +1265,19 @@ let export_decl_group_isolated (fmt : Format.formatter)
     match render_isolated ~strict fmt (fun gfmt -> export gfmt g) with
     | Some text -> replay fmt text
     | None -> (
-        match render_isolated fmt (fun gfmt -> hole gfmt g) with
+        Errors.printing_holes := true;
+        let holed =
+          Fun.protect
+            ~finally:(fun () -> Errors.printing_holes := false)
+            (fun () -> render_isolated fmt (fun gfmt -> hole gfmt g))
+        in
+        match holed with
         | Some text -> replay fmt text
         | None ->
+            [%warn_opt_span] None
+              ("No hole form for " ^ describe g
+             ^ ": it is left out, and the error that made it fail is reported \
+                above");
             Format.pp_print_break fmt 0 0;
             Format.pp_print_string fmt
               ("/- aeneas: could not extract " ^ describe g
