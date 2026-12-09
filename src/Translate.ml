@@ -1755,10 +1755,95 @@ let extract_definitions (fmt : Format.formatter) (config : gen_config)
                (Charon.GAstUtils.g_declaration_group_to_list g))
     | MixedGroup _ -> "a mixed declaration group"
   in
-  List.iter
-    (export_decl_group_isolated fmt ~export:export_decl_group
-       ~hole:export_decl_group_hole ~describe)
-    (Option.get ctx.crate.declarations)
+  (* A method of a derived impl on a recursive type ([Debug], [Clone] or [PartialEq] on an AST
+     enum) passes its own impl to the container's impl ([Vec<T>: Debug] built from [T: Debug]).
+     Charon does not put the method and the impl in one group, so the method came out first and
+     named an instance not yet declared ("Unknown constant ...Insts.CoreFmtDebug"), or one Charon
+     left out of every group ("Could not find: trait_impl_id"). In Lean such a group is printed
+     as holes: the impl, when it comes, names them, and nothing names an undeclared instance. *)
+  let declarations = Option.get ctx.crate.declarations in
+  let impl_position : int TraitImplId.Map.t =
+    List.fold_left
+      (fun (acc, i) (dg : declaration_group) ->
+        match dg with
+        | TraitImplGroup g ->
+            ( List.fold_left
+                (fun acc id -> TraitImplId.Map.add id i acc)
+                acc
+                (Charon.GAstUtils.g_declaration_group_to_list g),
+              i + 1 )
+        | _ -> (acc, i + 1))
+      (TraitImplId.Map.empty, 0) declarations
+    |> fst
+  in
+  let impls_named_by (pf : pure_fun_translation) : TraitImplId.Set.t =
+    let found = ref TraitImplId.Set.empty in
+    let visitor =
+      object
+        inherit [_] Pure.iter_expr
+
+        method! visit_trait_impl_id _ id =
+          found := TraitImplId.Set.add id !found
+      end
+    in
+    List.iter
+      (fun (f : Pure.fun_decl) ->
+        Option.iter
+          (fun (b : Pure.fun_body) -> visitor#visit_texpr () b.body)
+          f.body)
+      (pf.f :: pf.loops);
+    !found
+  in
+  let names_own_impl_early (position : int) (ids : FunDeclId.id list) :
+      string option =
+    let funs = List.filter_map (ExtractBase.ctx_lookup_fun_decl_info ctx) ids in
+    let named =
+      List.fold_left
+        (fun acc pf -> TraitImplId.Set.union acc (impls_named_by pf))
+        TraitImplId.Set.empty funs
+    in
+    TraitImplId.Set.to_list named
+    |> List.find_map (fun impl_id ->
+           match TraitImplId.Map.find_opt impl_id ctx.crate.trait_impls with
+           | None -> None
+           | Some (impl : LlbcAst.trait_impl) ->
+               let own =
+                 TraitMethodId.Map.exists
+                   (fun _ (b : fun_decl_ref binder) ->
+                     List.mem b.binder_value.id ids)
+                   impl.methods
+               in
+               let later =
+                 match TraitImplId.Map.find_opt impl_id impl_position with
+                 | None -> true
+                 | Some p -> p > position
+               in
+               if own && later then
+                 Some (name_to_string ctx.trans_ctx impl.item_meta.name)
+               else None)
+  in
+  List.iteri
+    (fun position (dg : declaration_group) ->
+      let early =
+        if Config.backend () <> Lean then None
+        else
+          match dg with
+          | FunGroup (NonRecGroup id) -> names_own_impl_early position [ id ]
+          | FunGroup (RecGroup ids) -> names_own_impl_early position ids
+          | _ -> None
+      in
+      match early with
+      | None ->
+          export_decl_group_isolated fmt ~export:export_decl_group
+            ~hole:export_decl_group_hole ~describe dg
+      | Some impl_name ->
+          [%warn_opt_span] None
+            ("Printing " ^ describe dg
+           ^ " as holes: its body names its own impl '" ^ impl_name
+           ^ "', which is declared later or in no group");
+          export_decl_group_isolated fmt ~export:export_decl_group_hole
+            ~hole:export_decl_group_hole ~describe dg)
+    declarations
 
 type extract_file_info = {
   filename : string;
