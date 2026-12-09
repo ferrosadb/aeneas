@@ -204,6 +204,11 @@ type names_map = {
           debugging messages: if there is a name clash, it is useful to know
           precisely which identifiers are mapped to the same name... *)
   names_set : StringSet.t;
+  prefixes : StringSet.t;
+      (** The first component of every dotted name ([token] for [token.Claims]).
+          In Lean a local variable with that name shadows the namespace:
+          [token.Claims] in its scope is read as a projection of the variable,
+          and fails with "Invalid field". *)
 }
 
 let empty_names_map : names_map =
@@ -211,6 +216,7 @@ let empty_names_map : names_map =
     id_to_name = IdMap.empty;
     name_to_id = StringMap.empty;
     names_set = StringSet.empty;
+    prefixes = StringSet.empty;
   }
 
 (** Small helper to update an LLBC name by using a rename attribute *)
@@ -287,7 +293,12 @@ let names_map_add_unchecked ((id, span) : id * Meta.span option) (name : string)
   let id_to_name = IdMap.add id name nm.id_to_name in
   let name_to_id = StringMap.add name (id, span) nm.name_to_id in
   let names_set = StringSet.add name nm.names_set in
-  { id_to_name; name_to_id; names_set }
+  let prefixes =
+    match String.index_opt name '.' with
+    | Some i when i > 0 -> StringSet.add (String.sub name 0 i) nm.prefixes
+    | _ -> nm.prefixes
+  in
+  { id_to_name; name_to_id; names_set; prefixes }
 
 let names_map_add (id_to_string : id -> string) ((id, span) : id * span option)
     (name : string) (nm : names_map) : names_map =
@@ -1315,7 +1326,9 @@ let initialize_names_maps () : names_maps =
    * Also note that we don't need this mapping for keywords: we insert keywords only
    * to check collisions. *)
   let id_to_name = IdMap.empty in
-  let names_map = { id_to_name; name_to_id; names_set } in
+  let names_map =
+    { id_to_name; name_to_id; names_set; prefixes = StringSet.empty }
+  in
   let unsafe_names_map = empty_unsafe_names_map in
   let strict_names_map = empty_names_map in
   (* For debugging - we are creating bindings for builtin types and functions, so
@@ -2134,6 +2147,7 @@ let basename_to_unique (ctx : extraction_ctx) (name : string) =
        the backend allows such collisions *)
     StringSet.mem s ctx.names_maps.names_map.names_set
     || StringSet.mem s ctx.names_maps.strict_names_map.names_set
+    || (backend () = Lean && StringSet.mem s ctx.names_maps.names_map.prefixes)
   in
   basename_to_unique_aux collision name_append_index name
 

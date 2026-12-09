@@ -1586,8 +1586,11 @@ let extract_definitions (fmt : Format.formatter) (config : gen_config)
     TypeDeclId.Map.iter
       (fun (id : TypeDeclId.id) (def : Types.type_decl) ->
         if
-          def.item_meta.is_local
+          (* The hole is Lean syntax; the other backends keep the placeholder. *)
+          Config.backend () = Lean
           && (not (Pure.TypeDeclId.Map.mem id ctx.trans_types))
+          && ExtractBase.IdMap.mem (TypeId (TAdtId id))
+               ctx.names_maps.names_map.id_to_name
           && is_used (IdType id)
           && match_name_find_opt ctx.trans_ctx def.item_meta.name builtin_types
              = None
@@ -2312,10 +2315,12 @@ let extract_translated_crate (filename : string) (dest_dir : string)
     let builtin_types = ExtractBuiltin.builtin_types_map () in
     TypeDeclId.Map.fold
       (fun (id : TypeDeclId.id) (def : Types.type_decl) (ctx : gen_ctx) ->
-        (* Local types only: an external one that is not translated is either modelled (builtin)
-           or emitted opaque already, and some (tuples) have no name to compute. *)
+        (* Only a type that was meant to be translated and failed ([to_extract], not in
+           [trans_types]). External ones too: [arrow_schema::error::ArrowError] holds a [dyn]
+           field, and a local enum with an [Arrow (ArrowError)] variant then failed as a whole.
+           A builtin such as [Box] is never in [to_extract]: its uses are not ADT references. *)
         if
-          (not def.item_meta.is_local)
+          (not (TypeDeclId.Map.mem id trans_ctx.type_ctx.to_extract))
           || Pure.TypeDeclId.Map.mem id ctx.trans_types
           || match_name_find_opt ctx.trans_ctx def.item_meta.name builtin_types
              <> None
@@ -2327,7 +2332,14 @@ let extract_translated_crate (filename : string) (dest_dir : string)
                 def.item_meta.name
             in
             ExtractBase.ctx_add def.item_meta.span (TypeId (TAdtId id)) name ctx
-          with CFailure _ -> ctx)
+          with
+          | CFailure _ -> ctx
+          | Failure msg ->
+              (* Charon's name matcher has no pattern for some names (a tuple in an impl path).
+                 Not silent: the type then has no hole, and its uses say "Could not find". *)
+              [%warn_opt_span] (Some def.item_meta.span)
+                ("No hole name for the untranslated type: " ^ msg);
+              ctx)
       trans_ctx.crate.type_decls ctx
   in
 
