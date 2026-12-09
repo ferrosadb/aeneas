@@ -1748,6 +1748,12 @@ let adjust_explicit_info (explicit : explicit_info) (is_trait_method : bool)
     }
   else explicit
 
+(** The type arguments the extraction drops, by type: a builtin model with
+    [keep_params] ([HashMap K V S A] is printed [HashMap K V S]). Set once the
+    type declarations are translated, before the functions are. *)
+let filtered_type_args : bool list Pure.TypeDeclId.Map.t ref =
+  ref Pure.TypeDeclId.Map.empty
+
 let mk_visited_params_visitor () =
   let tys = ref Pure.TypeVarId.Set.empty in
   let cgs = ref Pure.ConstGenericVarId.Set.empty in
@@ -1786,7 +1792,36 @@ let mk_visited_params_visitor () =
     a problem, but it may be in the future. *)
 let compute_explicit_info (generics : Pure.generic_params) (input_tys : ty list)
     : explicit_info =
-  let visitor, implicit_tys, implicit_cgs = mk_visited_params_visitor () in
+  let implicit_tys = ref Pure.TypeVarId.Set.empty in
+  let implicit_cgs = ref Pure.ConstGenericVarId.Set.empty in
+  (* A parameter that occurs only as a dropped type argument is not in the printed signature,
+     so Lean cannot infer it: [A] in [HashMap.get_mut {K V S A ...} : HashMap K V S -> ...] gave
+     "don't know how to synthesize implicit argument `A`" at every call. Such a parameter is
+     explicit, and the call passes it. *)
+  let visitor =
+    object
+      inherit [_] Pure.iter_type_decl as super
+
+      method! visit_type_var_id _ id =
+        implicit_tys := Pure.TypeVarId.Set.add id !implicit_tys
+
+      method! visit_const_generic_var_id _ id =
+        implicit_cgs := Pure.ConstGenericVarId.Set.add id !implicit_cgs
+
+      method! visit_TAdt env id args =
+        match id with
+        | TAdtId tid -> (
+            match Pure.TypeDeclId.Map.find_opt tid !filtered_type_args with
+            | Some keep when List.length keep = List.length args.types ->
+                List.iter2
+                  (fun k ty -> if k then super#visit_ty env ty)
+                  keep args.types;
+                List.iter (super#visit_const_generic env) args.const_generics;
+                List.iter (super#visit_trait_ref env) args.trait_refs
+            | _ -> super#visit_TAdt env id args)
+        | _ -> super#visit_TAdt env id args
+    end
+  in
   List.iter (visitor#visit_trait_param ()) generics.trait_clauses;
   List.iter (visitor#visit_ty ()) input_tys;
   let make_explicit_ty (v : type_param) : Pure.explicit =

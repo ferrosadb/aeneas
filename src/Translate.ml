@@ -322,6 +322,14 @@ let translate_crate_to_pure (crate : crate) (marked_ids : marked_ids) :
 
   (* Translate all the type definitions *)
   let type_decls = SymbolicToPure.translate_type_decls trans_ctx in
+  PureUtils.filtered_type_args :=
+    List.fold_left
+      (fun acc (d : Pure.type_decl) ->
+        match d.builtin_info with
+        | Some { keep_params = Some keep; _ } ->
+            Pure.TypeDeclId.Map.add d.def_id keep acc
+        | _ -> acc)
+      Pure.TypeDeclId.Map.empty type_decls;
 
   (* Compute the type definition map *)
   let type_decls_map =
